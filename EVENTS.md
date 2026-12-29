@@ -4,7 +4,7 @@ The Order Service and the Invoice Service never call each other. They only share
 
 All events are JSON, sent with `content_type: application/json`, `delivery_mode: 2` (persistent) and `message_id` set to the `eventId`. Times are UTC.
 
-The Order Service sends events through an outbox: the event is saved in the same database transaction as the order and published by a background job. Delivery is at least once, so a consumer can occasionally get the same event twice and must skip repeats by `eventId`.
+The Order Service sends events through an outbox: the event is saved in the same database transaction as the order and published by a background job. An event is marked sent only after RabbitMQ confirms it and routed it to at least one queue, so an event published before your queue exists waits and is delivered once the queue is bound. Delivery is at least once, so a consumer can occasionally get the same event twice and must skip repeats by `eventId`.
 
 ## Fields every event has
 
@@ -70,6 +70,6 @@ Published by the Invoice Service after it creates the invoice for an order.
 
 ## Things to know as a consumer
 
-- **Declare your queue and binding at startup.** An exchange stores nothing. A message published while no queue is bound is dropped. I saw this when testing: the first order went nowhere until I bound a queue.
+- **Declare your queue and binding at startup.** An exchange stores nothing. The Order Service keeps an event pending until a queue is bound, so nothing is lost, but nothing arrives either until you bind.
 - **Unknown customer.** Customers only exist in the Invoice Service. The Order Service passes `customerId` through without checking it. An `OrderPlaced` with a customer the Invoice Service doesn't know should go to the dead-letter queue, not be retried forever.
 - **No `__TypeId__` header.** The payload is sent as ready-made JSON, so there's no Java class name in the headers. Map it to your own record by the listener's parameter type, with a JSON message converter on the consumer side.

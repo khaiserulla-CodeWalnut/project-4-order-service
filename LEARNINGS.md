@@ -24,3 +24,10 @@
 - `convertAndSend` turns an object into JSON. `send` takes a ready `Message`, which fits because the outbox already stores JSON. That also drops the `__TypeId__` header.
 - Saving each row right after it's sent means one failure doesn't undo the rows already sent.
 - JSON → DTO is done by Spring before the controller runs, DTO → entity by the service, and back the same way. DTOs stay between the client, controller and service; entities between the service and repository.
+- `send` not throwing only means the message left the app. With no queue bound, RabbitMQ drops it silently, and my first relay marked it published. Asif reproduced it.
+- Publisher confirms (`publisher-confirm-type=correlated`): RabbitMQ answers each publish with ACK or NACK, matched to a `CorrelationData`.
+- Mandatory + returns (`template.mandatory=true`, `publisher-returns=true`): an unroutable message comes back instead of being dropped. It still gets an ACK, so ACK alone isn't proof. Mark published only on ACK with no return.
+- `correlation.getFuture().get(5, SECONDS)` waits for the confirm. Spring sets the return before the confirm completes.
+- `AmqpAdmin` declares queues and bindings from code, and `rabbit.receive(queue, timeout)` reads a message, which is handy in tests.
+- RabbitMQ 4 refuses non-durable, non-exclusive queues.
+- A background job in a test needs polling: check every 100 ms up to a limit, instead of guessing the timing.

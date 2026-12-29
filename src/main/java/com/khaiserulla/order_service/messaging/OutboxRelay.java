@@ -3,12 +3,14 @@ package com.khaiserulla.order_service.messaging;
 import com.khaiserulla.order_service.model.OutboxEvent;
 import com.khaiserulla.order_service.repository.OutboxRepository;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageBuilder;
 import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.core.MessageProperties;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -30,15 +32,41 @@ public class OutboxRelay {
     @Scheduled(fixedDelay = 1000)
     public void publishPending() {
         for (OutboxEvent row : outbox.findTop50ByPublishedAtIsNullOrderByCreatedAtAsc()) {
-            try {
-                rabbit.send(row.getExchange(), row.getRoutingKey(), toMessage(row));
-            } catch (Exception e) {
-                // RabbitMQ is down: stop here, the row stays unsent and is retried next run
-                log.warn("Could not publish outbox event {}, will retry: {}", row.getId(), e.getMessage());
-                return;
+            if (!deliveredToAQueue(row)) {
+                return;   // keep this row and the later ones pending, try again next run
             }
             row.markPublished();
-            outbox.save(row);    // saved right after each send, so one failure can't undo earlier ones
+            outbox.save(row);
+        }
+    }
+
+    // True only if RabbitMQ confirmed the message AND it reached at least one queue
+    private boolean deliveredToAQueue(OutboxEvent row) {
+        var correlation = new CorrelationData(row.getId().toString());   // ties the answer to this row
+        try {
+            rabbit.send(row.getExchange(), row.getRoutingKey(), toMessage(row), correlation);
+
+            // Wait for RabbitMQ's answer for this message
+            var confirm = correlation.getFuture().get(5, TimeUnit.SECONDS);
+
+            if (!confirm.isAck()) {
+                log.warn("RabbitMQ refused outbox event {}: {}", row.getId(), confirm.getReason());
+                return false;
+            }
+            // An ACK also comes for unroutable messages, so check for a return as well
+            if (correlation.getReturned() != null) {
+                log.warn("No queue bound for {} / {}, outbox event {} stays pending",
+                        row.getExchange(), row.getRoutingKey(), row.getId());
+                return false;
+            }
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (Exception e) {
+            // RabbitMQ down, or no answer within 5 seconds
+            log.warn("Could not publish outbox event {}, will retry: {}", row.getId(), e.getMessage());
+            return false;
         }
     }
 

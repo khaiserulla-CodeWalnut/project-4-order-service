@@ -4,9 +4,10 @@
 
 - `Order` entity in table `orders` (`order` is an SQL keyword). Only `customerId` is stored, no customer table: customers belong to the Invoice Service.
 - `POST /orders` and `GET /orders/{id}` with validation and `ApiErrors` for readable 400 and 404 responses.
-- `OrderPlaced` goes out through an outbox. `OrderService.placeOrder` saves the order and an `outbox` row with the event JSON in one transaction. `OutboxRelay` (`@Scheduled`, every second) sends unsent rows to exchange `orders` with routing key `order.placed` and marks them published. `RabbitConfig` declares the exchange.
+- `OrderPlaced` goes out through an outbox. `OrderService.placeOrder` saves the order and an `outbox` row with the event JSON in one transaction. `OutboxRelay` (`@Scheduled`, every second) sends unsent rows to exchange `orders` with routing key `order.placed`. A row is marked published only when RabbitMQ confirms the message (publisher confirms, correlated) and it wasn't returned as unroutable (mandatory + returns). On a return, NACK, timeout or send failure it stays pending and is retried. `RabbitConfig` declares the exchange.
 - Event formats for both directions are in [EVENTS.md](EVENTS.md). I wrote `InvoiceGenerated` too, so you can build against it.
-- Checked by hand: orders saved, 400 and 404 bodies, the event arriving in a bound queue with the expected JSON and headers, and with RabbitMQ stopped: the order still returned 201, the relay kept retrying, and the event was delivered once RabbitMQ was started again.
+- Checked by hand: orders saved, 400 and 404 bodies, the event arriving in a bound queue with the expected JSON and headers, with RabbitMQ stopped: the order still returned 201, the relay kept retrying, and the event was delivered once RabbitMQ was started again. With no queue bound: every send came back ACK + returned, the row stayed pending, and the original event arrived as soon as a queue was bound.
+- `OutboxRelayIntegrationTest` (Testcontainers PostgreSQL + RabbitMQ) covers the no-queue case: places one order, checks `publishedAt` stays null, binds a queue, and checks the same event (same `eventId` and `message_id`) arrives before the row is marked published.
 
 ## What you add in Round 4
 
@@ -20,15 +21,16 @@ In the Invoice Service:
 ## What to test on my code
 
 - Unit test for `OrderService`: the order is saved and an outbox row is saved with exchange `orders`, key `order.placed` and a payload holding the saved order's ID. Mock the two repositories.
-- Unit test for `OutboxRelay`: unsent rows are sent with the right exchange, key, JSON body and `message_id`, then marked published. When `RabbitTemplate.send` throws, the row stays unsent and later rows aren't sent in that run.
+- Unit test for `OutboxRelay`: a row is marked published only on ACK with no return. It stays pending on a return, a NACK, a timeout or when `send` throws, and later rows aren't sent in that run.
 - Controller tests: 201 with the body, 400 for each invalid field, 404 for an unknown order, 400 for `/orders/abc`.
-- One integration test: place an order with a real RabbitMQ from Testcontainers and check the invoice gets created. `TestcontainersConfiguration` already starts PostgreSQL and RabbitMQ.
+- One integration test: place an order with a real RabbitMQ from Testcontainers and check the invoice gets created. `TestcontainersConfiguration` already starts PostgreSQL and RabbitMQ, and `OutboxRelayIntegrationTest` shows how to bind a queue and read a message from a test.
 
 ## Things that tripped me up
 
 - start.spring.io set Java 17 and the package `com.khaiserulla.order_service` (the `-` in `order-service` becomes `_`). Fixed the Java version. Every class must be under that package or component scanning won't find it.
 - The `orders` exchange doesn't appear in the dashboard until the first message is sent, because Spring connects to RabbitMQ lazily.
-- A message sent while no queue is bound is dropped.
+- A message sent while no queue is bound is dropped, and `send` doesn't throw. My first relay marked those rows published and lost the event. Asif caught it.
+- RabbitMQ 4 refuses non-durable, non-exclusive queues (`transient_nonexcl_queues` is deprecated). Test queues need to be durable or exclusive.
 
 ## Known gaps
 
@@ -37,4 +39,6 @@ In the Invoice Service:
 - Published outbox rows are never cleaned up.
 - `customerId` isn't checked. The Order Service can't see the Invoice Service's customers.
 - Orders stay `PLACED`. Nothing listens for `InvoiceGenerated` yet, so `INVOICED` is never set.
-- Only the generated `contextLoads` test exists. Tests are your part of Round 4.
+- An event stays pending until some queue is bound, and the relay logs a warning every second while it waits. Events behind it wait too, so they go out in order.
+- Tests are `contextLoads` and `OutboxRelayIntegrationTest`. The rest is your part of Round 4.
+- Order accepts amounts up to 9,999,999,999.99, but an invoice total above the Invoice `NUMERIC(12,2)` column won't fit. We agreed to settle a maximum during integration.

@@ -53,7 +53,7 @@ Errors use Spring's `ProblemDetail` format. Validation errors list each field:
 
 ## How events are sent (outbox)
 
-`POST /orders` never talks to RabbitMQ. In one transaction it saves the order and a row in the `outbox` table with the event JSON. `OutboxRelay` runs every second, sends unsent rows to RabbitMQ and sets `published_at`. If RabbitMQ is down, orders still return 201 and the events go out once it's back.
+`POST /orders` never talks to RabbitMQ. In one transaction it saves the order and a row in the `outbox` table with the event JSON. `OutboxRelay` runs every second, sends unsent rows to RabbitMQ and sets `published_at` only after RabbitMQ confirms the message and routed it to a queue. If RabbitMQ is down, or no queue is bound yet, orders still return 201 and the events go out once that's fixed.
 
 ```
 docker compose exec postgres psql -U order -d orderdb -c "select id, published_at from outbox order by created_at;"
@@ -65,9 +65,9 @@ An empty `published_at` means the event is still waiting.
 
 Nothing consumes `OrderPlaced` until the Invoice Service listener exists, so to see a message:
 
-1. Place one order first. Spring connects to RabbitMQ on the first publish and only then creates the `orders` exchange. That message is dropped because no queue is bound yet.
+1. Place an order. Spring connects to RabbitMQ on the first publish and creates the `orders` exchange. With no queue bound, the event stays pending and the log warns every second.
 2. In the dashboard, add a queue `debug.order-placed` and bind it to exchange `orders` with routing key `order.placed`.
-3. Place another order. The queue shows 1 ready message. Open it with Get messages.
+3. Within a second the waiting event arrives. The queue shows 1 ready message. Open it with Get messages.
 
 ## Tests
 
