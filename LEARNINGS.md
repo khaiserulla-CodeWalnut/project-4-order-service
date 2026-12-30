@@ -31,3 +31,10 @@
 - `AmqpAdmin` declares queues and bindings from code, and `rabbit.receive(queue, timeout)` reads a message, which is handy in tests.
 - RabbitMQ 4 refuses non-durable, non-exclusive queues.
 - A background job in a test needs polling: check every 100 ms up to a limit, instead of guessing the timing.
+
+## 30 December 2026 — Asif, taking over Order
+
+- I started with Khaiser’s controller and publisher. A 201 tells me the API accepted an order. I still need to verify that a consumer received the event. I covered valid and invalid input and tested the relay separately.
+- I reproduced a missing binding. RabbitMQ can acknowledge an unroutable publish. Khaiser updated the relay to check mandatory returns as well as publisher confirms. My tests cover the case where the relay must leave a row pending for retry.
+- In `OrderInvoiceFlowIT` I create a customer, place a 999.99 order with 18% tax and poll Invoice for up to 20 seconds. Checking for one ISSUED invoice totalling 1179.99 catches both duplicate creation and a missing delivery. Polling lets the test finish as soon as the invoice appears.
+- That test ends at Invoice. For the presentation rehearsal I also queried Audit by order ID and compared the invoice ID, customer, total and status.
