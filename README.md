@@ -72,3 +72,26 @@ Nothing consumes `OrderPlaced` until the Invoice Service listener exists, so to 
 ## Tests
 
 `mvn test` with Docker running. `TestcontainersConfiguration` starts PostgreSQL 17 and RabbitMQ in containers and connects the app to them through `@ServiceConnection`, so no properties are needed. Surefire runs tests with `-Duser.timezone=Asia/Kolkata`, because Java on Windows reports `Asia/Calcutta` and PostgreSQL 17 rejects it.
+
+### Round 4 handover tests
+
+Use JDK 21 with Docker running. `mvn test` runs the service, relay and MockMvc tests plus the original context and relay integration tests. The timeout case deliberately leaves a broker confirmation pending for five seconds.
+
+### Cross-service test
+
+`OrderInvoiceFlowIT` uses the real Invoice application. Use a local checkout containing the messaging profile from [Invoice PR #3](https://github.com/khaiserulla-CodeWalnut/project-2--Invoice-Service/pull/3) (verified at `abce1f5`). The following commands assume the Invoice checkout sits beside this repo. Run them from the Order repo and adjust the path if needed.
+
+```sh
+docker build -t invoice-service:order-it ../project-2--Invoice-Service
+mvn -Dtest=OrderInvoiceFlowIT test
+```
+
+For a different local image, pass `-Dinvoice.image=your-image:tag`. To run the complete suite including this test in one command after building the image:
+
+```sh
+mvn clean verify -Dtest='*Test,*Tests,OrderInvoiceFlowIT'
+```
+
+The test starts Order on a random port. Testcontainers starts two PostgreSQL 17 databases, RabbitMQ 4 and the Invoice image. The test creates a customer through the Invoice API, places a 999.99 order with 18% tax through the Order API and waits up to 20 seconds for the customer’s invoice history. It expects one ISSUED invoice for 1179.99. No running Compose stack or manually published events are required. This check ends at Invoice. Audit and tracing are separate checks.
+
+With no Audit binding in the test network, Invoice may log that its outgoing event is pending. The temporary Invoice outbox is discarded with its database at teardown.

@@ -40,5 +40,16 @@ In the Invoice Service:
 - `customerId` isn't checked. The Order Service can't see the Invoice Service's customers.
 - Orders stay `PLACED`. Nothing listens for `InvoiceGenerated` yet, so `INVOICED` is never set.
 - An event stays pending until some queue is bound, and the relay logs a warning every second while it waits. Events behind it wait too, so they go out in order.
-- Tests are `contextLoads` and `OutboxRelayIntegrationTest`. The rest is your part of Round 4.
-- Order accepts amounts up to 9,999,999,999.99, but an invoice total above the Invoice `NUMERIC(12,2)` column won't fit. We agreed to settle a maximum during integration.
+
+## Round 4 test exchange — Asif
+
+I started from merged Order commit `dc4edf8`. I added tests and documentation only. Khaiser’s original context and missing-binding checks are unchanged.
+
+| Class | Cases | Behavior checked |
+| --- | ---: | --- |
+| OrderServiceTest | 5 | Saving the requested fields, generated ID in the v1 event, exchange, key, payload, failure propagation and lookup |
+| OutboxRelayTest | 7 | Persistent JSON, ACK, return despite ACK, NACK, timeout, broker exception, stopping a failed batch, retry identity and empty outbox |
+| OrderControllerTest | 19 | Creation, field validation, unreadable JSON, lookup, 404 and invalid ID |
+| OrderInvoiceFlowIT | 1 | HTTP order creation through the real relay and RabbitMQ to a customer invoice in a separate service |
+
+See the [cross-service instructions](README.md#cross-service-test) for the Invoice image and explicit Maven command. The Invoice draft widens total_amount to NUMERIC(13,2) for maximum legal amounts with tax. Its own integration suite covers that boundary. The cross-service example here uses 999.99 at 18%.
