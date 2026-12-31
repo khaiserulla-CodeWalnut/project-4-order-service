@@ -48,6 +48,11 @@
 		</dependency>
 
 		<dependency>
+			<!-- Lets the outbox save and resume the trace. The agent supplies the real implementation. -->
+			<groupId>io.opentelemetry</groupId>
+			<artifactId>opentelemetry-api</artifactId>
+		</dependency>
+		<dependency>
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>
 			<scope>runtime</scope>

@@ -53,3 +53,13 @@ I started from merged Order commit `dc4edf8`. I added tests and documentation on
 | OrderInvoiceFlowIT | 1 | HTTP order creation through the real relay and RabbitMQ to a customer invoice in a separate service |
 
 See the [cross-service instructions](README.md#cross-service-test) for the Invoice image and explicit Maven command. The Invoice draft widens total_amount to NUMERIC(13,2) for maximum legal amounts with tax. Its own integration suite covers that boundary. The cross-service example here uses 999.99 at 18%.
+
+## Tracing - Khaiser, 31 December
+
+Branch `feature/tracing`.
+
+- The Order outbox saves the current W3C `traceparent` with each row, and the relay resumes it around `rabbit.send`. The publish then belongs to the original trace instead of starting a new one on the scheduler thread. `OutboxTrace` holds the two helpers, and `opentelemetry-api` comes from Spring Boot's dependency management.
+- Without the agent there is no trace: `traceparent` stays null and the relay behaves exactly as before.
+- Every log line shows `[service,traceId,spanId]` through `logging.pattern.level`.
+- `OutboxTraceTest` covers saving and resuming the trace, the saved trace on a placed order, and the relay sending inside it.
+- How to run all three services with the agent and Jaeger: see the Audit Service README, "Trace one order across all three services".

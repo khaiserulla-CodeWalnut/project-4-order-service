@@ -25,13 +25,21 @@ public class OutboxEvent {
 
     private Instant publishedAt;      // null = not sent yet
 
+    @Column(columnDefinition = "text")
+    private String traceparent;       // the trace that created the row, so the relay can continue it
+
     protected OutboxEvent() {}
 
     public OutboxEvent(UUID id, String exchange, String routingKey, String payload) {
+        this(id, exchange, routingKey, payload, null);
+    }
+
+    public OutboxEvent(UUID id, String exchange, String routingKey, String payload, String traceparent) {
         this.id = id;
         this.exchange = exchange;
         this.routingKey = routingKey;
         this.payload = payload;
+        this.traceparent = traceparent;
     }
 
     public void markPublished() {
@@ -43,4 +51,5 @@ public class OutboxEvent {
     public String getRoutingKey() { return routingKey; }
     public String getPayload() { return payload; }
     public Instant getPublishedAt() { return publishedAt; }
+    public String getTraceparent() { return traceparent; }
 }
