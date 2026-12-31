@@ -2,6 +2,7 @@ package com.khaiserulla.order_service.messaging;
 
 import com.khaiserulla.order_service.model.OutboxEvent;
 import com.khaiserulla.order_service.repository.OutboxRepository;
+import io.opentelemetry.context.Scope;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
@@ -44,7 +45,10 @@ public class OutboxRelay {
     private boolean deliveredToAQueue(OutboxEvent row) {
         var correlation = new CorrelationData(row.getId().toString());   // ties the answer to this row
         try {
-            rabbit.send(row.getExchange(), row.getRoutingKey(), toMessage(row), correlation);
+            // Continue the trace of the request that created the row, so the publish joins it
+            try (Scope ignored = OutboxTrace.resume(row.getTraceparent())) {
+                rabbit.send(row.getExchange(), row.getRoutingKey(), toMessage(row), correlation);
+            }
 
             // Wait for RabbitMQ's answer for this message
             var confirm = correlation.getFuture().get(5, TimeUnit.SECONDS);

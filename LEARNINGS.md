@@ -31,3 +31,9 @@
 - `AmqpAdmin` declares queues and bindings from code, and `rabbit.receive(queue, timeout)` reads a message, which is handy in tests.
 - RabbitMQ 4 refuses non-durable, non-exclusive queues.
 - A background job in a test needs polling: check every 100 ms up to a limit, instead of guessing the timing.
+
+## 31 December - Khaiser, tracing
+
+- The outbox delay breaks a trace: the relay runs on a scheduler thread with no request context. Saving `traceparent` with the row and resuming it around the send joins the publish back to the original trace.
+- `W3CTraceContextPropagator` turns the current trace into a `traceparent` string and back. The OpenTelemetry API is a thin layer; the agent provides the implementation at runtime.
+- A `Scope` from `makeCurrent()` must be closed, so try-with-resources keeps the resumed trace from leaking into the next row.
